@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Video Yüklə – Digital Album</title>
+  <link rel="stylesheet" href="../css/style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <nav class="navbar">
+    <div class="nav-inner">
+      <a href="../index.html" class="logo">
+        <span class="logo-icon">▶</span>
+        <span class="logo-text">DigitAlbum</span>
+      </a>
+      <ul class="nav-links">
+        <li><a href="../index.html">Ana Səhifə</a></li>
+        <li><a href="gallery.html">Qalereya</a></li>
+        <li><a href="upload.html" class="active" id="uploadNavLink">Yüklə</a></li>
+        <li><a href="admin.html" id="adminNavLink">Admin</a></li>
+      </ul>
+      <div class="nav-actions">
+        <div id="authButtons"><a href="login.html" class="btn-login">Giriş</a></div>
+        <div id="userInfo" style="display:none">
+          <span id="userGreet"></span>
+          <button class="btn-logout" onclick="logout()">Çıxış</button>
+        </div>
+        <button class="theme-toggle" onclick="toggleTheme()">🌙</button>
+      </div>
+    </div>
+  </nav>
+
+  <div id="mainContent"></div>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-brand"><span class="logo-icon">▶</span><span>DigitAlbum</span></div>
+      <p class="footer-note">© 2025 Digital Album Platform</p>
+    </div>
+  </footer>
+
+  <script src="../js/api.js"></script>
+  <script src="../js/auth.js"></script>
+  <script>
+    let selectedVideoFile = null;
+    let selectedThumbFile = null;
+
+    async function initPage() {
+      if (!isLoggedIn()) {
+        window.location.href = 'login.html';
+        return;
+      }
+      if (!isAdmin()) {
+        document.getElementById('mainContent').innerHTML = `
+          <div class="access-denied">
+            <span style="font-size:60px">🔒</span>
+            <h2>Giriş Qadağandır</h2>
+            <p>Bu səhifəyə yalnız admin daxil ola bilər.</p>
+            <a href="../index.html" class="btn-primary">Ana Səhifəyə Qayıt</a>
+          </div>`;
+        return;
+      }
+
+      // Load categories
+      let catOptions = '<option value="">Kateqoriya seçin *</option>';
+      try {
+        const data = await CategoryAPI.getAll();
+        (data.categories || []).forEach(c => {
+          catOptions += `<option value="${c._id}">${c.name}</option>`;
+        });
+      } catch {}
+
+      document.getElementById('mainContent').innerHTML = `
+        <div class="upload-page">
+          <h1 class="upload-title">📤 Video Yüklə</h1>
+          <p class="upload-sub">Admin paneli – yeni video əlavə et</p>
+
+          <div class="upload-card">
+            <div class="form-group">
+              <label>Video Başlığı *</label>
+              <input type="text" id="videoTitle" placeholder="Başlıq daxil edin (min 3 simvol)" maxlength="100" />
+            </div>
+            <div class="form-group">
+              <label>Açıqlama</label>
+              <textarea id="videoDesc" placeholder="Video haqqında qısa məlumat..." rows="3" maxlength="500" style="resize:vertical"></textarea>
+            </div>
+            <div class="form-group">
+              <label>Kateqoriya *</label>
+              <select id="videoCategory">${catOptions}</select>
+            </div>
+
+            <div class="form-group">
+              <label>Video Faylı * (.mp4, .webm, max 500MB)</label>
+              <div class="drop-zone" id="videoDropZone" onclick="document.getElementById('videoFileInput').click()">
+                <span class="drop-icon">🎬</span>
+                <div class="drop-title">Video seçmək üçün klikləyin</div>
+                <div class="drop-sub">və ya faylı bura sürükləyin</div>
+                <div id="videoFileName" style="margin-top:10px;color:var(--accent);font-size:13px"></div>
+              </div>
+              <input type="file" id="videoFileInput" accept=".mp4,.webm,video/*" style="display:none" onchange="onVideoSelect(event)" />
+            </div>
+
+            <div class="form-group">
+              <label>Miniatür Şəkil (.jpg, .png, max 5MB)</label>
+              <div class="drop-zone" id="thumbDropZone" onclick="document.getElementById('thumbFileInput').click()">
+                <span class="drop-icon">🖼</span>
+                <div class="drop-title">Şəkil seçmək üçün klikləyin</div>
+                <div class="drop-sub">Tövsiyə edilən ölçü: 16:9 (məs: 1280×720)</div>
+              </div>
+              <input type="file" id="thumbFileInput" accept=".jpg,.jpeg,.png,image/*" style="display:none" onchange="onThumbSelect(event)" />
+              <img id="thumbPreview" class="thumb-preview" alt="Miniatür önizleme" />
+            </div>
+
+            <div class="progress-bar-wrap" id="progressWrap">
+              <div class="progress-bar" id="progressBar"></div>
+            </div>
+
+            <button class="form-submit" id="submitBtn" onclick="submitVideo()">
+              <span>📤 Videonu Yüklə</span>
+            </button>
+          </div>
+        </div>
+      `;
+
+      // Drag & drop events
+      setupDrop('videoDropZone', (file) => {
+        selectedVideoFile = file;
+        document.getElementById('videoFileName').textContent = `✅ ${file.name}`;
+      });
+      setupDrop('thumbDropZone', (file) => {
+        selectedThumbFile = file;
+        showThumbPreview(file);
+      });
+    }
+
+    function setupDrop(zoneId, callback) {
+      const zone = document.getElementById(zoneId);
+      if (!zone) return;
+      zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drag-over'); });
+      zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+      zone.addEventListener('drop', (e) => {
+        e.preventDefault(); zone.classList.remove('drag-over');
+        const file = e.dataTransfer.files[0];
+        if (file) callback(file);
+      });
+    }
+
+    function onVideoSelect(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (file.size > 500 * 1024 * 1024) { showToast('Fayl ölçüsü 500MB-dan çox ola bilməz', 'error'); return; }
+      selectedVideoFile = file;
+      document.getElementById('videoFileName').textContent = `✅ ${file.name} (${(file.size/1024/1024).toFixed(1)} MB)`;
+    }
+
+    function onThumbSelect(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) { showToast('Şəkil ölçüsü 5MB-dan çox ola bilməz', 'error'); return; }
+      selectedThumbFile = file;
+      showThumbPreview(file);
+    }
+
+    function showThumbPreview(file) {
+      const preview = document.getElementById('thumbPreview');
+      const reader = new FileReader();
+      reader.onload = (e) => { preview.src = e.target.result; preview.style.display = 'block'; };
+      reader.readAsDataURL(file);
+    }
+
+    async function submitVideo() {
+      const title = document.getElementById('videoTitle').value.trim();
+      const desc = document.getElementById('videoDesc').value.trim();
+      const category = document.getElementById('videoCategory').value;
+
+      if (!title || title.length < 3) return showToast('Başlıq ən azı 3 simvol olmalıdır', 'error');
+      if (!category) return showToast('Kateqoriya seçin', 'error');
+      if (!selectedVideoFile) return showToast('Video faylı seçin', 'error');
+
+      const btn = document.getElementById('submitBtn');
+      btn.disabled = true;
+      btn.innerHTML = '<span>⏳ Yüklənir...</span>';
+
+      const progressWrap = document.getElementById('progressWrap');
+      const progressBar = document.getElementById('progressBar');
+      progressWrap.style.display = 'block';
+
+      // Simulate progress (real progress needs XHR)
+      let prog = 0;
+      const interval = setInterval(() => {
+        prog = Math.min(prog + Math.random() * 15, 90);
+        progressBar.style.width = prog + '%';
+      }, 400);
+
+      try {
+        const fd = new FormData();
+        fd.append('title', title);
+        fd.append('description', desc);
+        fd.append('category', category);
+        fd.append('video', selectedVideoFile);
+        if (selectedThumbFile) fd.append('thumbnail', selectedThumbFile);
+
+        const data = await VideoAPI.create(fd);
+        clearInterval(interval);
+        progressBar.style.width = '100%';
+        showToast('Video uğurla yükləndi! 🎉', 'success');
+        setTimeout(() => window.location.href = `video.html?id=${data.video._id}`, 1500);
+      } catch (e) {
+        clearInterval(interval);
+        progressWrap.style.display = 'none';
+        showToast(e.message || 'Yükləmə uğursuz oldu', 'error');
+        btn.disabled = false;
+        btn.innerHTML = '<span>📤 Videonu Yüklə</span>';
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', initPage);
+  </script>
+</body>
+</html>

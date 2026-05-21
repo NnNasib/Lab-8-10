@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Panel – Digital Album</title>
+  <link rel="stylesheet" href="../css/style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <nav class="navbar">
+    <div class="nav-inner">
+      <a href="../index.html" class="logo">
+        <span class="logo-icon">▶</span>
+        <span class="logo-text">DigitAlbum</span>
+      </a>
+      <ul class="nav-links">
+        <li><a href="../index.html">Ana Səhifə</a></li>
+        <li><a href="gallery.html">Qalereya</a></li>
+        <li><a href="upload.html" id="uploadNavLink">Yüklə</a></li>
+        <li><a href="admin.html" class="active" id="adminNavLink">Admin</a></li>
+      </ul>
+      <div class="nav-actions">
+        <div id="authButtons"><a href="login.html" class="btn-login">Giriş</a></div>
+        <div id="userInfo" style="display:none">
+          <span id="userGreet"></span>
+          <button class="btn-logout" onclick="logout()">Çıxış</button>
+        </div>
+        <button class="theme-toggle" onclick="toggleTheme()">🌙</button>
+      </div>
+    </div>
+  </nav>
+
+  <div id="mainContent"></div>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-brand"><span class="logo-icon">▶</span><span>DigitAlbum</span></div>
+      <p class="footer-note">© 2025 Digital Album Platform</p>
+    </div>
+  </footer>
+
+  <script src="../js/api.js"></script>
+  <script src="../js/auth.js"></script>
+  <script>
+    async function initAdmin() {
+      if (!isLoggedIn() || !isAdmin()) {
+        document.getElementById('mainContent').innerHTML = `
+          <div class="access-denied">
+            <span style="font-size:60px">🔒</span>
+            <h2>Giriş Qadağandır</h2>
+            <p>Bu səhifəyə yalnız admin daxil ola bilər.</p>
+            <a href="login.html" class="btn-primary">Giriş Et</a>
+          </div>`;
+        return;
+      }
+
+      document.getElementById('mainContent').innerHTML = `
+        <div class="admin-layout">
+          <h1 class="admin-title">⚙️ Admin Paneli</h1>
+
+          <div class="stats-grid" id="statsGrid">
+            <div class="loading-msg">Statistika yüklənir...</div>
+          </div>
+
+          <!-- Category Management -->
+          <div class="admin-table-wrap" style="margin-bottom:24px">
+            <div class="admin-table-header">
+              <h3>📂 Kateqoriya İdarəetməsi</h3>
+              <div style="display:flex;gap:8px;align-items:center">
+                <input type="text" id="newCatInput" placeholder="Yeni kateqoriya adı..."
+                  style="padding:8px 12px;background:var(--bg2);border:1.5px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-body);font-size:13px;outline:none;width:200px" />
+                <button onclick="addCategory()" class="btn-login" style="white-space:nowrap">+ Əlavə et</button>
+              </div>
+            </div>
+            <div id="catTableWrap" style="padding:16px 24px">
+              <div class="loading-msg">Yüklənir...</div>
+            </div>
+          </div>
+
+          <!-- Video Management -->
+          <div class="admin-table-wrap">
+            <div class="admin-table-header">
+              <h3>🎬 Video İdarəetməsi</h3>
+              <a href="upload.html" class="btn-login">+ Video Yüklə</a>
+            </div>
+            <div style="overflow-x:auto">
+              <table class="admin-table" id="videoTable">
+                <thead>
+                  <tr>
+                    <th>Miniatür</th>
+                    <th>Başlıq</th>
+                    <th>Kateqoriya</th>
+                    <th>Baxış</th>
+                    <th>Tarix</th>
+                    <th>Əməliyyat</th>
+                  </tr>
+                </thead>
+                <tbody id="videoTableBody">
+                  <tr><td colspan="6" class="loading-msg">Yüklənir...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+
+      await Promise.all([loadStats(), loadCategories(), loadVideosTable()]);
+    }
+
+    async function loadStats() {
+      try {
+        const [vData, cData] = await Promise.all([VideoAPI.getAll('?limit=1000'), CategoryAPI.getAll()]);
+        const videos = vData.videos || [];
+        const totalViews = videos.reduce((a, v) => a + (v.views || 0), 0);
+        document.getElementById('statsGrid').innerHTML = `
+          <div class="stat-card">
+            <div class="stat-icon red">🎬</div>
+            <div>
+              <div class="stat-num">${vData.total || videos.length}</div>
+              <div class="stat-label">Ümumi Video</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon yellow">📂</div>
+            <div>
+              <div class="stat-num">${(cData.categories || []).length}</div>
+              <div class="stat-label">Kateqoriya</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon blue">👁</div>
+            <div>
+              <div class="stat-num">${formatViews(totalViews)}</div>
+              <div class="stat-label">Ümumi Baxış</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon green">🔥</div>
+            <div>
+              <div class="stat-num">${videos.filter(v => (v.views||0) > 100).length}</div>
+              <div class="stat-label">Populyar (100+ baxış)</div>
+            </div>
+          </div>
+        `;
+      } catch { document.getElementById('statsGrid').innerHTML = `<div class="loading-msg">Statistika yüklənə bilmədi</div>`; }
+    }
+
+    async function loadCategories() {
+      const wrap = document.getElementById('catTableWrap');
+      try {
+        const data = await CategoryAPI.getAll();
+        const cats = data.categories || [];
+        if (!cats.length) { wrap.innerHTML = `<p style="color:var(--text3);font-size:13px">Kateqoriya yoxdur.</p>`; return; }
+        wrap.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:10px">` +
+          cats.map(c => `
+            <div style="display:flex;align-items:center;gap:8px;background:var(--surface2);border:1px solid var(--border);padding:7px 12px;border-radius:8px">
+              <span style="font-size:13px;font-weight:600">${c.name}</span>
+              <button onclick="deleteCategory('${c._id}','${c.name}')" class="btn-del">✕</button>
+            </div>
+          `).join('') + `</div>`;
+      } catch { wrap.innerHTML = `<p style="color:var(--text3)">Yüklənə bilmədi</p>`; }
+    }
+
+    async function addCategory() {
+      const inp = document.getElementById('newCatInput');
+      const name = inp.value.trim();
+      if (!name) return showToast('Kateqoriya adı daxil edin', 'error');
+      try {
+        await CategoryAPI.create(name);
+        inp.value = '';
+        showToast(`"${name}" kateqoriyası əlavə edildi`, 'success');
+        loadCategories();
+      } catch (e) { showToast(e.message, 'error'); }
+    }
+
+    async function deleteCategory(id, name) {
+      if (!confirm(`"${name}" kateqoriyasını silmək istəyirsiniz?`)) return;
+      try {
+        await CategoryAPI.delete(id);
+        showToast('Kateqoriya silindi', 'success');
+        loadCategories();
+      } catch (e) { showToast(e.message, 'error'); }
+    }
+
+    async function loadVideosTable() {
+      const tbody = document.getElementById('videoTableBody');
+      try {
+        const data = await VideoAPI.getAll('?limit=50&sort=date');
+        const videos = data.videos || [];
+        if (!videos.length) {
+          tbody.innerHTML = `<tr><td colspan="6" class="loading-msg">Video yoxdur</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = videos.map(v => {
+          const thumbUrl = v.thumbnail ? getVideoSrc(v.thumbnail) : null;
+          return `<tr>
+            <td>
+              <div class="tbl-thumb">
+                ${thumbUrl ? `<img src="${thumbUrl}" alt="">` : `<span style="color:var(--text3);font-size:18px">🎬</span>`}
+              </div>
+            </td>
+            <td style="max-width:220px;font-weight:500">
+              <a href="video.html?id=${v._id}" style="color:var(--text);transition:color 0.2s" onmouseover="this.style.color='var(--accent)'" onmouseout="this.style.color='var(--text)'">${v.title}</a>
+            </td>
+            <td><span style="font-size:12px;color:var(--text2)">${v.category?.name || '—'}</span></td>
+            <td>👁 ${formatViews(v.views || 0)}</td>
+            <td style="font-size:12px;color:var(--text3)">${formatDate(v.upload_date || v.createdAt)}</td>
+            <td>
+              <button class="btn-del" onclick="deleteVideoAdmin('${v._id}', this)">🗑 Sil</button>
+            </td>
+          </tr>`;
+        }).join('');
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="6" class="loading-msg">Yüklənə bilmədi</td></tr>`;
+      }
+    }
+
+    async function deleteVideoAdmin(id, btn) {
+      if (!confirm('Bu videoyu silmək istəyirsiniz?')) return;
+      btn.disabled = true; btn.textContent = '...';
+      try {
+        await VideoAPI.delete(id);
+        btn.closest('tr').remove();
+        showToast('Video silindi', 'success');
+        loadStats();
+      } catch (e) {
+        showToast(e.message, 'error');
+        btn.disabled = false; btn.textContent = '🗑 Sil';
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', initAdmin);
+  </script>
+</body>
+</html>
